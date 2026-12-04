@@ -25,9 +25,10 @@ function download(name,csvRows){
 let ROLE=null,NAME='',ME=null,C={classes:[],periodes:[],matieres:[]};
 const PAGES={};
 const MENU=[['dash','Tableau de bord',['principal','academique','suivi']],['parts','Participants',['principal','academique','suivi']],['import','Importation & codes',['principal']],
-['periodes','Périodes académiques',['principal']],['matieres','Matières',['principal']],['valid','Validation des notes',['principal','academique','suivi']],
+['periodes','Périodes académiques',['principal']],['matieres','Matières',['principal']],['mpc','Matières par classe',['principal']],['valid','Validation des notes',['principal','academique','suivi']],
 ['exc','Rapport d\'excellence',['principal','academique','suivi']],['admins','Administrateurs',['principal']]];
 const cn=id=>C.classes.find(c=>c.id===id)?.nom||'—';
+const mcl=cid=>C.cm.filter(x=>x.classe_id===cid).map(x=>{const m=C.matieres.find(m=>m.id===x.matiere_id);return m&&m.actif?{id:m.id,nom:m.nom,ordre:m.ordre,bareme:x.bareme??m.bareme}:null}).filter(Boolean).sort((a,b)=>a.ordre-b.ordre);
 const can=(...r)=>r.includes(ROLE);
 
 async function adminStart(){
@@ -36,8 +37,8 @@ async function adminStart(){
   const {data:p}=await sb.from('profils_admin').select('*').eq('user_id',session.user.id).maybeSingle();
   if(!p||!p.actif){await sb.auth.signOut();return loginView("Ce compte n'a pas d'accès administrateur.");}
   ME=session.user;ROLE=p.role;NAME=p.nom||ME.email;
-  const [a,b,c]=await Promise.all([sb.from('classes').select('*').order('ordre'),sb.from('periodes').select('*').order('id'),sb.from('matieres').select('*').order('ordre')]);
-  C={classes:a.data||[],periodes:b.data||[],matieres:c.data||[]};
+  const [a,b,c,d]=await Promise.all([sb.from('classes').select('*').order('ordre'),sb.from('periodes').select('*').order('id'),sb.from('matieres').select('*').order('ordre'),sb.from('classes_matieres').select('*').range(0,999)]);
+  C={classes:a.data||[],periodes:b.data||[],matieres:c.data||[],cm:d.data||[]};
   $('#app').innerHTML=`<div id="shell"><nav id="nav"><div class="logo">ÉduPerf+<small>Gestion des Performances Académiques</small></div>${MENU.filter(m=>m[2].includes(ROLE)).map(m=>`<a data-p="${m[0]}">${m[1]}</a>`).join('')}<a id="out">Déconnexion</a></nav>
   <main><div class="top"><span><button class="btn l burger" onclick="$('#nav').classList.toggle('open')">☰</button> <b style="color:var(--m)">Ensemble pour une réussite durable</b></span><span>${h(NAME)} · <small>${{principal:'Administrateur principal',academique:'Administrateur académique',suivi:'Administrateur de suivi'}[ROLE]}</small></span></div><div id="main"></div></main></div>`;
   document.querySelectorAll('nav a[data-p]').forEach(a=>a.onclick=()=>{$('#nav').classList.remove('open');go(a.dataset.p)});
@@ -136,6 +137,29 @@ PAGES.matieres=async()=>{
   };draw();
 };
 
+PAGES.mpc=async()=>{
+  $('#main').innerHTML=`<div class="card"><h3>Matières par classe</h3><p>Choisissez une classe et cochez les matières qu'elle comporte. Le barème et le coefficient peuvent être adaptés à cette classe ; laissés vides, ceux de la matière s'appliquent. Les parents ne voient que les matières de la classe choisie.</p>
+  <div class="bar"><select id="cc">${C.classes.map(c=>`<option value="${c.id}">${h(c.nom)}</option>`).join('')}</select> <select id="cp"><option value="">Copier la configuration d'une autre classe…</option>${C.classes.map(c=>`<option value="${c.id}">${h(c.nom)}</option>`).join('')}</select><button class="btn l" id="cpb">Copier</button></div><div id="m"></div><div class="tw" id="t"></div></div>`;
+  const err=e=>{$('#m').innerHTML=`<div class="err">${h(e.message)}</div>`};
+  const reload=async()=>{const {data}=await sb.from('classes_matieres').select('*').range(0,999);C.cm=data||[]};
+  const setClass=async(cid,rows)=>{
+    if(rows.length){const u=await sb.from('classes_matieres').upsert(rows,{onConflict:'classe_id,matiere_id'});if(u.error)return err(u.error)}
+    let q=sb.from('classes_matieres').delete().eq('classe_id',cid);if(rows.length)q=q.not('matiere_id','in','('+rows.map(r=>r.matiere_id).join(',')+')');
+    const d=await q;if(d.error)return err(d.error);await reload();return true};
+  const draw=()=>{const cid=+$('#cc').value;
+    $('#t').innerHTML=`<table><tr><th>Enseignée</th><th>Matière</th><th>Barème</th><th>Coefficient</th></tr>${C.matieres.filter(m=>m.actif).map(m=>{const x=C.cm.find(r=>r.classe_id===cid&&r.matiere_id===m.id);
+      return `<tr data-m="${m.id}"><td><input class="e" type="checkbox" ${x?'checked':''}></td><td>${h(m.nom)}</td><td><input class="b" type="number" min="1" placeholder="${m.bareme}" value="${x?.bareme??''}" style="width:90px"></td><td><input class="c" type="number" min="0.1" step="0.1" placeholder="${m.coefficient}" value="${x?.coefficient??''}" style="width:90px"></td></tr>`}).join('')}</table><p><button class="btn" id="sv">Enregistrer pour ${h(cn(cid))}</button></p>`;
+    $('#sv').onclick=async()=>{const rows=[...document.querySelectorAll('#t tr[data-m]')].filter(r=>$('.e',r).checked).map(r=>({classe_id:cid,matiere_id:+r.dataset.m,bareme:$('.b',r).value?+$('.b',r).value:null,coefficient:$('.c',r).value?+$('.c',r).value:null}));
+      if(!rows.length&&!confirm('Aucune matière cochée : les parents ne pourront pas saisir de notes pour cette classe. Continuer ?'))return;
+      if(await setClass(cid,rows)){draw();$('#m').innerHTML='<div class="ok">Matières enregistrées pour '+h(cn(cid))+'.</div>'}}};
+  $('#cc').onchange=()=>{$('#m').innerHTML='';draw()};
+  $('#cpb').onclick=async()=>{const src=+$('#cp').value,cid=+$('#cc').value;if(!src||src===cid)return;
+    if(!confirm('Remplacer la configuration de '+cn(cid)+' par celle de '+cn(src)+' ?'))return;
+    const rows=C.cm.filter(x=>x.classe_id===src).map(x=>({classe_id:cid,matiere_id:x.matiere_id,bareme:x.bareme,coefficient:x.coefficient}));
+    if(await setClass(cid,rows)){draw();$('#m').innerHTML='<div class="ok">Configuration copiée.</div>'}};
+  draw();
+};
+
 PAGES.valid=async()=>{
   const edit=can('principal','academique'),pid=C.periodes.find(p=>p.active)?.id||1;
   $('#main').innerHTML=`<div class="card"><h3>Validation des notes</h3><div class="ok" style="background:#e3effd;color:#0b2a5b">Vérifiez les notes soumises par les parents avant de les valider. Seules les notes validées entrent dans les rapports officiels.</div><div class="bar"><select id="fp">${perOpts(pid)}</select><select id="fs"><option value="">Toutes (sauf brouillons)</option>${Object.entries(STAT).map(([k,v])=>`<option value="${k}" ${k==='soumise'?'selected':''}>${v}</option>`).join('')}</select><input id="q" placeholder="Rechercher…"></div><div id="m"></div><div class="tw" id="t"></div></div>`;
@@ -144,7 +168,7 @@ PAGES.valid=async()=>{
     const s=$('#fs').value;q=s?q.eq('statut',s):q.neq('statut','brouillon');const {data}=await q;draw(data||[])};
   const draw=D=>{const f=$('#q').value.toLowerCase();D=D.filter(d=>!f||(PM[d.participant_id]||'').toLowerCase().includes(f)||d.participant_id.toLowerCase().includes(f));
     $('#t').innerHTML=`<table><tr><th>#</th><th>Participant</th><th>Classe</th><th>Soumission</th><th>Notes</th><th>Statut</th>${edit?'<th>Actions</th>':''}</tr>${D.map((d,i)=>{const mm=Object.fromEntries(d.notes.map(n=>[n.matiere_id,n.valeur]));
-      return `<tr><td>${i+1}</td><td>${h(PM[d.participant_id])}<br><small>${h(d.participant_id)}</small></td><td>${cn(d.classe_id)}</td><td>${dt(d.soumis_le)}</td><td><small>${C.matieres.filter(m=>m.actif).map(m=>`${h(m.nom)} : <b>${mm[m.id]??'—'}</b>/${m.bareme}`).join('<br>')}</small></td><td>${badge(d.statut)}${d.motif_rejet?`<br><small>${h(d.motif_rejet)}</small>`:''}</td>
+      return `<tr><td>${i+1}</td><td>${h(PM[d.participant_id])}<br><small>${h(d.participant_id)}</small></td><td>${cn(d.classe_id)}</td><td>${dt(d.soumis_le)}</td><td><small>${mcl(d.classe_id).map(m=>`${h(m.nom)} : <b>${mm[m.id]??'—'}</b>/${m.bareme}`).join('<br>')}</small></td><td>${badge(d.statut)}${d.motif_rejet?`<br><small>${h(d.motif_rejet)}</small>`:''}</td>
       ${edit?`<td>${d.statut!=='validee'?`<button class="btn s" data-a="validee" data-i="${d.id}">Valider</button> `:''}${d.statut==='soumise'?`<button class="btn m s" data-a="en_verification" data-i="${d.id}">Vérifier</button> `:''}${d.statut!=='rejetee'?`<button class="btn r s" data-a="rejetee" data-i="${d.id}">Rejeter</button>`:''}</td>`:''}</tr>`}).join('')||'<tr><td colspan="7">Aucune soumission.</td></tr>'}</table>`;
     document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;let motif=null;
       if(a==='rejetee'){motif=prompt('Motif du rejet / correction demandée :');if(motif===null)return}
@@ -204,10 +228,15 @@ async function formParent(pid){
   ${!pe.ouverte?'<div class="err">La saisie est fermée pour cette période.</div>':''}${data.statut==='rejetee'&&data.motif_rejet?`<div class="err">Notes à corriger : ${h(data.motif_rejet)}</div>`:''}
   ${data.statut==='validee'?'<div class="ok">Ces notes ont été validées officiellement.</div>':data.statut==='soumise'||data.statut==='en_verification'?'<div class="ok">Vos notes ont été soumises et sont en cours de vérification.</div>':''}
   <p>Classe : <select id="cl" ${lock?'disabled':''}><option value="">— Choisir la classe —</option>${CFG.classes.map(c=>`<option value="${c.id}" ${c.id==P.classe_id?'selected':''}>${h(c.nom)}</option>`).join('')}</select></p>
-  ${CFG.matieres.map(m=>`<div class="nr"><label>${h(m.nom)} <small>(sur ${m.bareme})</small></label><input data-m="${m.id}" data-max="${m.bareme}" type="number" inputmode="decimal" min="0" max="${m.bareme}" step="0.01" value="${data.notes[m.id]??''}" ${lock?'disabled':''}></div>`).join('')}
+  <div id="nl"></div>
   <div id="pm"></div>${lock?'':`<button class="btn l" id="sv">Enregistrer</button> <button class="btn" id="sm">Soumettre pour validation</button>`}
   <p style="margin-top:14px"><button class="btn m" id="bl">Voir le bulletin académique</button> <button class="btn l" id="qt">Quitter</button></p></div>`;
   $('#pp').onchange=e=>formParent(+e.target.value);$('#qt').onclick=()=>{CRED=null;loginParent()};$('#bl').onclick=bulletin;
+  const vals={...data.notes};
+  const renderNotes=()=>{const cl=$('#cl').value,ms=(CFG.mpc||{})[cl]||[];
+    document.querySelectorAll('[data-m]').forEach(i=>vals[i.dataset.m]=i.value);
+    $('#nl').innerHTML=!cl?'<p><small>Choisissez la classe pour afficher les matières.</small></p>':ms.length?ms.map(m=>`<div class="nr"><label>${h(m.nom)} <small>(sur ${m.bareme})</small></label><input data-m="${m.id}" data-max="${m.bareme}" type="number" inputmode="decimal" min="0" max="${m.bareme}" step="0.01" value="${vals[m.id]??''}" ${lock?'disabled':''}></div>`).join(''):'<div class="err">Aucune matière n\'est configurée pour cette classe. Contactez l\'administration.</div>'};
+  $('#cl').onchange=renderNotes;renderNotes();
   const send=async sub=>{
     const cl=+$('#cl').value;if(!cl)return $('#pm').innerHTML='<div class="err">Veuillez choisir la classe.</div>';
     const notes=[...document.querySelectorAll('[data-m]')].map(i=>({matiere_id:+i.dataset.m,valeur:i.value.replace(',','.')}));
