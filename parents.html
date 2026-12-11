@@ -1,18 +1,86 @@
 <!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ÉduPerf+ — Espace parents</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg">
-<meta name="theme-color" content="#0b2a5b">
-<link rel="stylesheet" href="style.css?v=3">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-</head>
-<body data-mode="parents">
-<div id="app"></div>
-<script src="app-v3.js"></script>
-</body>
-</html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ÉduPerf+ — Espace parents</title><meta name="theme-color" content="#0b2a5b"><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:#f2f5f9;color:#1b2433}.w{max-width:720px;margin:0 auto;padding:12px}.hero{background:#0b2a5b;color:#fff;border-radius:12px;padding:18px;margin-bottom:12px}.k{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px}
+button{background:#0f8a3d;color:#fff;border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;margin:2px 0}button.l{background:#fff;color:#0b2a5b;border:1px solid #dde3ec}button.m{background:#0b2a5b}button:disabled{opacity:.5}
+input,select{font:inherit;border:1px solid #dde3ec;border-radius:8px;padding:9px;max-width:100%}#q,#k{width:100%}input[type=checkbox]{width:20px;height:20px;padding:0}
+.r{display:grid;grid-template-columns:1fr 78px 88px;gap:6px;align-items:center;margin:8px 0}.r input[type=number]{width:100%}.r label{display:flex;gap:6px;align-items:center}
+.e{background:#fde0e0;color:#c62828;padding:9px;border-radius:8px;margin:8px 0}.o{background:#d9f3e2;color:#0a6b2e;padding:9px;border-radius:8px;margin:8px 0}
+.b{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#e8eef7;color:#0b2a5b}.b.validee{background:#d9f3e2;color:#0a6b2e}.b.soumise,.b.en_verification{background:#fff0d1;color:#9a5b00}.b.rejetee{background:#fde0e0;color:#c62828}
+table{width:100%;border-collapse:collapse}.bul td,.bul th{border:1px solid #444;padding:6px;text-align:center}.tw{overflow-x:auto}
+@media print{.np,button{display:none!important}.hero{display:none}body{background:#fff}}
+</style></head>
+<body><div class="w"><div class="hero"><b style="font-size:20px">ÉduPerf+ — Espace Parents</b><br>Saisissez les notes de votre enfant et consultez son bulletin.<br><small style="opacity:.7">Version 4</small></div><div id="c"></div></div>
+<script>
+const U='https://casjyuotzxpjgigkcqxo.supabase.co/rest/v1/rpc/',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNhc2p5dW90enhwamdpZ2tjcXhvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5ODU2MDUsImV4cCI6MjEwOTU2MTYwNX0.Y09-0DvTLsIYsdg2MYlvYyPJnxsUaof5TQZ1We84cGo';
+const $=s=>document.querySelector(s),h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST={brouillon:'Brouillon',soumise:'Soumise',en_verification:'En cours de vérification',validee:'Validée',rejetee:'Rejetée'};
+const BAR=[10,15,20,25,30,40,50,60,70,75,80,90,100,125,150,200,250,300,400,500],f2=n=>n==null?'—':Number(n).toFixed(2);
+const NETMSG='Connexion trop faible. Vos données sont conservées : réessayez dans un instant.';
+async function rpc(fn,a){for(let i=0;i<3;i++){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),30000);
+  try{const r=await fetch(U+fn,{method:'POST',headers:{apikey:K,Authorization:'Bearer '+K,'Content-Type':'application/json'},body:JSON.stringify(a||{}),signal:ac.signal});clearTimeout(t);if(!r.ok)throw 0;return await r.json()}
+  catch(e){clearTimeout(t);if(i<2)await new Promise(r=>setTimeout(r,1500))}}throw new Error('reseau')}
+let CFG=null,CP=rpc('parent_config').then(x=>CFG=x).catch(()=>null),Q,CODE,PER,LOCK,VALS={};
+const msg=(k,t)=>{$('#pm').innerHTML='<div class="'+k+'">'+h(t)+'</div>'};
+
+function login(m){$('#c').innerHTML=`<div class="k"><h3>Retrouver mon enfant</h3>${m?'<div class="e">'+h(m)+'</div>':''}<p>Entrez l'ID ou le nom complet de votre enfant, puis le code familial qui vous a été remis.</p><p><input id="q" placeholder="ID ou nom complet de l'enfant" autocomplete="off"></p><p><input id="k" placeholder="Code familial" autocomplete="off" style="text-transform:uppercase"></p><button id="go" style="width:100%">Accéder au dossier</button></div>`;
+  const run=async()=>{Q=$('#q').value.trim();CODE=$('#k').value.trim();if(!Q||!CODE)return login('Remplissez les deux champs.');$('#go').disabled=true;$('#go').textContent='Chargement…';await form()};
+  $('#go').onclick=run;$('#k').onkeydown=e=>{if(e.key==='Enter')run()}}
+
+async function form(per){try{
+  if(!CFG)CFG=await CP||await rpc('parent_config');
+  const ps=CFG.periodes||[];if(!ps.length)return $('#c').innerHTML='<div class="k">Aucune période n\'est ouverte pour le moment.</div>';
+  PER=per||ps[0].id;const d=await rpc('parent_obtenir',{p_q:Q,p_code:CODE,p_periode:PER});
+  if(!d.ok)return login(d.erreur);draw(d,ps)}catch(e){login(NETMSG)}}
+
+function draw(d,ps){const P=d.participant,pe=ps.find(p=>p.id==PER);LOCK=!pe.ouverte||['soumise','en_verification','validee'].includes(d.statut);
+  VALS={};for(const k in d.notes)VALS[k]={on:1,v:d.notes[k].valeur,b:d.notes[k].bareme};
+  $('#c').innerHTML=`<div class="k"><h3>${h(P.nom)}</h3><small>ID : ${h(P.id)} · ${h(P.sexe)}</small>
+  <p>Période : <select id="pp">${ps.map(p=>`<option value="${p.id}" ${p.id==PER?'selected':''}>${h(p.nom)}</option>`).join('')}</select> <span class="b ${d.statut}">${ST[d.statut]}</span></p>
+  ${!pe.ouverte?'<div class="e">La saisie est fermée pour cette période.</div>':''}${d.statut==='rejetee'&&d.motif_rejet?`<div class="e">Notes à corriger : ${h(d.motif_rejet)}</div>`:''}
+  ${d.statut==='validee'?'<div class="o">Ces notes ont été validées officiellement.</div>':(d.statut==='soumise'||d.statut==='en_verification')?'<div class="o">Vos notes ont été soumises et sont en cours de vérification.</div>':''}
+  <p>Classe : <select id="cl" ${LOCK?'disabled':''}><option value="">— Choisir la classe —</option>${CFG.classes.map(c=>`<option value="${c.id}" ${c.id==P.classe_id?'selected':''}>${h(c.nom)}</option>`).join('')}</select></p>
+  <div id="nl"></div><div id="tot"></div><div id="pm"></div>${LOCK?'':'<button class="l" id="sv">Enregistrer</button> <button id="sm">Soumettre pour validation</button>'}
+  <p><button class="m" id="bl">Voir le bulletin</button> <button class="l" id="qt">Quitter</button></p></div>`;
+  $('#pp').onchange=e=>form(+e.target.value);$('#cl').onchange=notes;$('#qt').onclick=()=>{Q=CODE=null;login()};$('#bl').onclick=bulletin;
+  if(!LOCK){$('#sv').onclick=()=>send(false);$('#sm').onclick=()=>send(true)}notes()}
+
+function collect(){document.querySelectorAll('[data-c]').forEach(c=>{const i=c.dataset.c;VALS[i]={on:c.checked?1:0,v:$('[data-m="'+i+'"]').value,b:$('[data-b="'+i+'"]').value}})}
+function total(){let p=0,t=0;document.querySelectorAll('[data-c]:checked').forEach(c=>{const i=c.dataset.c,v=parseFloat($('[data-m="'+i+'"]').value),b=+$('[data-b="'+i+'"]').value;if(!isNaN(v)){p+=v;t+=b}});$('#tot').innerHTML=t?`<p><b>Total : ${+p.toFixed(2)} / ${t} (${(p/t*100).toFixed(2)} %)</b></p>`:''}
+function notes(){const cl=$('#cl').value,ms=(CFG.mpc||{})[cl]||[];collect();
+  $('#nl').innerHTML=!cl?'<p><small>Choisissez la classe pour voir les matières disponibles.</small></p>':ms.length?'<p><small>Cochez les matières du carnet de votre enfant, choisissez le barème de chacune, puis entrez la note.</small></p>'+ms.map(m=>{const x=VALS[m.id]||{},b=+(x.b||m.bareme),on=x.on?1:0,o=[...new Set([...BAR,b])].sort((p,q)=>p-q),dis=on&&!LOCK?'':'disabled';
+    return `<div class="r"><label><input type="checkbox" data-c="${m.id}" ${on?'checked':''} ${LOCK?'disabled':''}> ${h(m.nom)}</label><select data-b="${m.id}" ${dis}>${o.map(n=>`<option ${n===b?'selected':''}>${n}</option>`).join('')}</select><input data-m="${m.id}" type="number" inputmode="decimal" min="0" max="${b}" step="0.01" placeholder="Note" value="${x.v??''}" ${dis}></div>`}).join(''):'<div class="e">Aucune matière n\'est configurée pour cette classe. Contactez l\'administration.</div>';
+  document.querySelectorAll('[data-c]').forEach(c=>c.onchange=()=>{const i=c.dataset.c;$('[data-b="'+i+'"]').disabled=$('[data-m="'+i+'"]').disabled=!c.checked;total()});
+  document.querySelectorAll('[data-b]').forEach(s=>s.onchange=()=>{$('[data-m="'+s.dataset.b+'"]').max=s.value;total()});
+  document.querySelectorAll('[data-m]').forEach(i=>i.oninput=total);total()}
+
+async function send(sub){const cl=+$('#cl').value;if(!cl)return msg('e','Veuillez choisir la classe.');const n=[];
+  for(const c of document.querySelectorAll('[data-c]:checked')){const i=c.dataset.c,iv=$('[data-m="'+i+'"]'),b=+$('[data-b="'+i+'"]').value,nm=c.parentNode.textContent.trim();
+    if(iv.value==='')return msg('e','Entrez la note de « '+nm+' » ou décochez cette matière.');
+    if(+iv.value<0||+iv.value>b)return msg('e','La note de « '+nm+' » ne peut pas dépasser le barème choisi ('+b+').');
+    n.push({matiere_id:+i,valeur:iv.value.replace(',','.'),bareme:String(b)})}
+  if(sub&&!n.length)return msg('e','Cochez au moins une matière.');
+  if(sub&&!confirm('Soumettre définitivement ces notes ? Vous ne pourrez plus les modifier.'))return;
+  document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{const r=await rpc('parent_enregistrer_notes',{p_q:Q,p_code:CODE,p_periode:PER,p_classe:cl,p_notes:n,p_soumettre:sub});
+    document.querySelectorAll('button').forEach(b=>b.disabled=false);
+    if(!r.ok)return msg('e',r.erreur);if(sub)form(PER);else msg('o','Notes enregistrées.')}
+  catch(e){document.querySelectorAll('button').forEach(b=>b.disabled=false);msg('e',NETMSG)}}
+
+async function bulletin(){try{const b=await rpc('parent_bulletin',{p_q:Q,p_code:CODE});if(!b.ok)return login(b.erreur);
+  const A=[1,2,3,4],pe=b.periodes,an=b.annuelle,avg=m=>{const v=A.map(p=>m.notes[p]).filter(Boolean),t=v.reduce((s,x)=>s+x.b,0);return v.length&&t?v.reduce((s,x)=>s+x.v,0)/t*100:null};
+  const ap=an?(an.moyenne>=85?'Excellent travail':an.moyenne>=70?'Bon travail':'Des efforts sont nécessaires'):'—';
+  $('#c').innerHTML=`<div class="k"><div class="np"><button class="l" id="bk">← Retour</button> <button class="m" onclick="print()">Imprimer / PDF</button></div>
+  <h2 style="text-align:center;color:#0b2a5b">BULLETIN ACADÉMIQUE</h2><p style="text-align:center">ÉduPerf+ — Notes validées uniquement</p>
+  <p><b>Nom :</b> ${h(b.participant.nom)}<br><b>ID :</b> ${h(b.participant.id)} · <b>Sexe :</b> ${h(b.participant.sexe)}<br><b>Classe :</b> ${h(b.participant.classe||'—')}</p>
+  <div class="tw"><table class="bul"><tr><th>Matières</th>${A.map(p=>`<th>Période ${p}</th>`).join('')}<th>Moyenne (%)</th></tr>
+  ${b.matieres.map(m=>`<tr><td style="text-align:left">${h(m.matiere)}</td>${A.map(p=>`<td>${m.notes[p]?m.notes[p].v+' / '+m.notes[p].b:'—'}</td>`).join('')}<td><b>${f2(avg(m))}</b></td></tr>`).join('')||'<tr><td colspan="6">Aucune note validée pour le moment.</td></tr>'}
+  <tr><td style="text-align:left"><b>Total des points</b></td>${A.map(p=>`<td><b>${pe[p]?pe[p].points+' / '+pe[p].total:'—'}</b></td>`).join('')}<td></td></tr>
+  <tr><td style="text-align:left"><b>Moyenne générale (%)</b></td>${A.map(p=>`<td><b>${pe[p]?f2(pe[p].moyenne):'—'}</b></td>`).join('')}<td><b>${an?f2(an.moyenne):'—'}</b></td></tr>
+  <tr><td style="text-align:left"><b>Rang</b></td>${A.map(p=>`<td>${pe[p]?pe[p].rang:'—'}</td>`).join('')}<td>${an?an.rang:'—'}</td></tr></table></div>
+  <p><b>Appréciation générale :</b> ${ap}</p><p style="margin-top:50px">Signature du responsable académique : ______________________</p></div>`;
+  $('#bk').onclick=()=>form(PER)}catch(e){login(NETMSG)}}
+
+login();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
